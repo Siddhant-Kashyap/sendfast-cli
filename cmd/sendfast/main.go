@@ -18,9 +18,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Siddhant-Kashyap/sendfast/internal/files"
-	"github.com/Siddhant-Kashyap/sendfast/internal/session"
-	"github.com/Siddhant-Kashyap/sendfast/internal/transfer"
+	"github.com/Siddhant-Kashyap/sendfast-cli/internal/files"
+	"github.com/Siddhant-Kashyap/sendfast-cli/internal/session"
+	"github.com/Siddhant-Kashyap/sendfast-cli/internal/transfer"
 )
 
 var version = "dev"

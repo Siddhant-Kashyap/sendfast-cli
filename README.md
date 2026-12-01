@@ -29,10 +29,10 @@ $ sendfast recv K7Q2XP -o ~/Downloads
 ## Install
 
 ```sh
-go install github.com/Siddhant-Kashyap/sendfast@latest
+go install github.com/Siddhant-Kashyap/sendfast-cli/cmd/sendfast@latest
 ```
 
-Prebuilt binaries for macOS, Linux and Windows are on the [releases page](https://github.com/Siddhant-Kashyap/sendfast/releases).
+Prebuilt binaries for macOS, Linux and Windows are on the [releases page](https://github.com/Siddhant-Kashyap/sendfast-cli/releases).
 
 ## Usage
 

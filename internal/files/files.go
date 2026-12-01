@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Siddhant-Kashyap/sendfast/internal/transfer"
+	"github.com/Siddhant-Kashyap/sendfast-cli/internal/transfer"
 )
 
 // Collect expands the given paths: files are sent under their base name,

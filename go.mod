@@ -1,4 +1,4 @@
-module github.com/Siddhant-Kashyap/sendfast
+module github.com/Siddhant-Kashyap/sendfast-cli
 
 go 1.24.0
 

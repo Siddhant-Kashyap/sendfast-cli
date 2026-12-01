@@ -1,7 +1,9 @@
 version: 2
 project_name: sendfast
 builds:
-  - env: [CGO_ENABLED=0]
+  - main: ./cmd/sendfast
+    binary: sendfast
+    env: [CGO_ENABLED=0]
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
     flags: [-trimpath]

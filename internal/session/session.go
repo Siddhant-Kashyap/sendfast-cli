@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Siddhant-Kashyap/sendfast/internal/peer"
-	"github.com/Siddhant-Kashyap/sendfast/internal/signaling"
-	"github.com/Siddhant-Kashyap/sendfast/internal/transfer"
+	"github.com/Siddhant-Kashyap/sendfast-cli/internal/peer"
+	"github.com/Siddhant-Kashyap/sendfast-cli/internal/signaling"
+	"github.com/Siddhant-Kashyap/sendfast-cli/internal/transfer"
 )
 
 // DefaultServer is the public sendFast deployment.

@@ -17,8 +17,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/Siddhant-Kashyap/sendfast/internal/files"
-	"github.com/Siddhant-Kashyap/sendfast/internal/transfer"
+	"github.com/Siddhant-Kashyap/sendfast-cli/internal/files"
+	"github.com/Siddhant-Kashyap/sendfast-cli/internal/transfer"
 )
 
 // fakeServer is a minimal in-memory signaling server (two peers per room).

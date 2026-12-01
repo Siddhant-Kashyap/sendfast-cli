@@ -1,3 +1,4 @@
 /sendfast
+/cmd/sendfast/sendfast
 /dist/
 *.sendfast-part

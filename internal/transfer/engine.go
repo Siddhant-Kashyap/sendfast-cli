@@ -37,7 +37,7 @@ import (
 
 	"github.com/pion/webrtc/v4"
 
-	"github.com/Siddhant-Kashyap/sendfast/internal/peer"
+	"github.com/Siddhant-Kashyap/sendfast-cli/internal/peer"
 )
 
 const (
