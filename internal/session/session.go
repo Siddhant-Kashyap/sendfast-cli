@@ -54,6 +54,7 @@ type Session struct {
 
 	mu        sync.Mutex
 	remote    string
+	link      *peer.Link
 	connected bool
 	everPeer  bool
 	peerLeft  chan struct{}
@@ -89,16 +90,16 @@ func Open(ctx context.Context, code string, o Options) (*Session, error) {
 	s.conn.OnLink = func(l *peer.Link) {
 		s.mu.Lock()
 		s.connected = true
+		s.link = l
 		s.mu.Unlock()
 		s.Engine.Attach(l)
-		go func() {
-			time.Sleep(1500 * time.Millisecond) // stats settle after the first packets
-			o.OnEvent(Event{Event: "link", State: "connected", Route: l.Route()})
-		}()
+		// The channels are open, so ICE has a selected pair: the route is known now.
+		go o.OnEvent(Event{Event: "link", State: "connected", Route: l.Route()})
 	}
 	s.conn.OnLost = func() {
 		s.mu.Lock()
 		s.connected = false
+		s.link = nil
 		s.mu.Unlock()
 		s.Engine.Detach()
 	}
@@ -201,6 +202,17 @@ func (s *Session) Connected() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.connected
+}
+
+// Route is the current network path (lan | internet | relay), "" if unknown.
+func (s *Session) Route() string {
+	s.mu.Lock()
+	l := s.link
+	s.mu.Unlock()
+	if l == nil {
+		return ""
+	}
+	return l.Route()
 }
 
 // HadPeer reports whether anyone ever joined.

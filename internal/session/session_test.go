@@ -5,9 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,81 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
-
 	"github.com/Siddhant-Kashyap/sendfast-cli/internal/files"
+	"github.com/Siddhant-Kashyap/sendfast-cli/internal/testserver"
 	"github.com/Siddhant-Kashyap/sendfast-cli/internal/transfer"
 )
 
-// fakeServer is a minimal in-memory signaling server (two peers per room).
-func fakeServer(t *testing.T) *httptest.Server {
-	type client struct {
-		peer string
-		conn *websocket.Conn
-		mu   sync.Mutex
-	}
-	var mu sync.Mutex
-	rooms := map[string][]*client{}
-	send := func(c *client, v any) {
-		b, _ := json.Marshal(v)
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		_ = c.conn.Write(context.Background(), websocket.MessageText, b)
-	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/ice", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"iceServers":[]}`)) // host candidates only
-	})
-	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
-		conn, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		c := &client{conn: conn}
-		var room string
-		for {
-			_, b, err := conn.Read(context.Background())
-			if err != nil {
-				break
-			}
-			var m struct {
-				Type, Code, Peer string
-				Data             json.RawMessage
-			}
-			json.Unmarshal(b, &m)
-			mu.Lock()
-			switch m.Type {
-			case "create":
-				c.peer, room = m.Peer, "ABCDEF"
-				rooms[room] = []*client{c}
-				send(c, map[string]string{"type": "created", "code": room})
-			case "join":
-				c.peer, room = m.Peer, m.Code
-				other := rooms[room]
-				rooms[room] = append(other, c)
-				reply := map[string]string{"type": "joined", "code": room}
-				if len(other) > 0 {
-					reply["peer"] = other[0].peer
-					send(other[0], map[string]string{"type": "peer-joined", "peer": c.peer})
-				}
-				send(c, reply)
-			case "signal":
-				for _, o := range rooms[room] {
-					if o != c {
-						send(o, map[string]any{"type": "signal", "data": m.Data})
-					}
-				}
-			}
-			mu.Unlock()
-		}
-	})
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
-}
-
 func TestSendAndReceive(t *testing.T) {
-	srv := fakeServer(t)
+	srv := testserver.New(t)
 	src := t.TempDir()
 	big := make([]byte, 5<<20+12345)
 	rand.Read(big)

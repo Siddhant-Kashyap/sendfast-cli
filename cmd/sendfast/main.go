@@ -13,23 +13,35 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/Siddhant-Kashyap/sendfast-cli/internal/files"
+	"github.com/Siddhant-Kashyap/sendfast-cli/internal/mcpserver"
 	"github.com/Siddhant-Kashyap/sendfast-cli/internal/session"
 	"github.com/Siddhant-Kashyap/sendfast-cli/internal/transfer"
 )
 
 var version = "dev"
 
+func init() {
+	// Release builds set version via -ldflags; `go install …@vX` records it here.
+	if version == "dev" {
+		if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+			version = strings.TrimPrefix(bi.Main.Version, "v")
+		}
+	}
+}
+
 const usage = `sendfast — send files directly between devices, peer to peer.
 
 Usage:
   sendfast send [flags] PATH...      send files or folders
   sendfast recv [flags] [CODE]       receive files (join CODE, or create a room)
+  sendfast mcp [flags]               run as an MCP server (stdio) for AI agents
   sendfast version
 
 Send creates a room and prints a code, a link and a QR code. Open the link on
@@ -53,6 +65,10 @@ Recv flags:
   --idle DUR       after something was received, exit when idle this long (default 15s)
   --wait DUR       how long to wait for files (default 30m)
 
+MCP flags:
+  --agent NAME     how the agent appears to the other side (default "AI agent")
+  --inbox DIR      default folder for received files (default ./sendfast-inbox)
+
 Files are never stored on the server. Received files never overwrite existing
 ones ("name (1).ext"), and names can't escape the output folder.
 `
@@ -68,6 +84,8 @@ func main() {
 		code = runSend(os.Args[2:])
 	case "recv", "receive":
 		code = runRecv(os.Args[2:])
+	case "mcp":
+		code = runMCP(os.Args[2:])
 	case "version", "--version", "-v":
 		fmt.Println("sendfast", version)
 	case "help", "--help", "-h":
@@ -293,6 +311,33 @@ func runRecv(args []string) int {
 			return out.fail(1, fmt.Errorf("nothing received within %s", c.wait))
 		}
 	}
+}
+
+// ---- mcp ------------------------------------------------------------------------
+
+func runMCP(args []string) int {
+	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	server := fs.String("server", envOr("SENDFAST_SERVER", session.DefaultServer), "")
+	agent := fs.String("agent", envOr("SENDFAST_AGENT", "AI agent"), "")
+	inbox := fs.String("inbox", envOr("SENDFAST_INBOX", "sendfast-inbox"), "")
+	if _, err := parse(fs, args); err != nil {
+		fmt.Fprintf(os.Stderr, "sendfast: %v\n", err)
+		return 2
+	}
+	ctx, stop := signalContext()
+	defer stop()
+	err := mcpserver.Run(ctx, mcpserver.Options{
+		Server:    *server,
+		Agent:     *agent,
+		Version:   version,
+		Inbox:     *inbox,
+		UserAgent: fmt.Sprintf("sendfast/%s (%s; %s; mcp)", version, runtime.GOOS, runtime.GOARCH),
+	})
+	if err != nil && !errors.Is(err, context.Canceled) {
+		fmt.Fprintf(os.Stderr, "sendfast mcp: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 // ---- output -----------------------------------------------------------------------
