@@ -28,6 +28,14 @@ $ sendfast recv K7Q2XP -o ~/Downloads
 
 ## Install
 
+macOS and Linux, with [Homebrew](https://brew.sh):
+
+```sh
+brew install siddhant-kashyap/tap/sendfast
+```
+
+Or with Go:
+
 ```sh
 go install github.com/Siddhant-Kashyap/sendfast-cli/cmd/sendfast@latest
 ```
