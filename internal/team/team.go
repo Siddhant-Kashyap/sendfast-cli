@@ -166,6 +166,7 @@ type Team struct {
 	cancel context.CancelFunc
 
 	hostWake chan struct{}
+	leaving  chan struct{} // closed by Leave
 
 	mu      sync.Mutex
 	state   string
@@ -175,7 +176,8 @@ type Team struct {
 	number  string // while waiting
 	members map[string]*member
 	status  *Status
-	visitor *visitor // host: who is in the lobby
+	visitor *visitor      // host: who is in the lobby
+	lobby   chan struct{} // host: closed once we are out of the lobby
 	inbox   []Event
 	news    chan struct{} // closed and replaced when the inbox or state changes
 }
@@ -191,7 +193,7 @@ func newTeam(o Options) (*Team, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Team{
 		opts: o, wsURL: wsURL, self: signaling.RandomID(), ctx: ctx, cancel: cancel,
-		hostWake: make(chan struct{}, 1), members: map[string]*member{}, news: make(chan struct{}),
+		hostWake: make(chan struct{}, 1), leaving: make(chan struct{}), members: map[string]*member{}, news: make(chan struct{}),
 	}, nil
 }
 
@@ -361,10 +363,21 @@ func (t *Team) Leave() {
 		t.mu.Unlock()
 		return
 	}
+	t.state = Left
+	close(t.leaving)
+	lobby := t.lobby
+	t.mu.Unlock()
+	if lobby != nil {
+		// Free the lobby before saying goodbye: the next host moves in at once.
+		select {
+		case <-lobby:
+		case <-time.After(time.Second):
+		}
+	}
+	t.mu.Lock()
 	for _, m := range t.members {
 		t.queueLocked(m, "leave", nil)
 	}
-	t.state = Left
 	t.mu.Unlock()
 	for end := time.Now().Add(1500 * time.Millisecond); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		waiting := false

@@ -83,6 +83,10 @@ func (t *Team) hostLoop(cl *signaling.Client) {
 				continue
 			}
 		}
+		out := make(chan struct{})
+		t.mu.Lock()
+		t.lobby = out
+		t.mu.Unlock()
 		pause, err := t.hostLobby(cl)
 		if err != nil && err.Error() == "room is full" && full < 5 {
 			// Usually the previous host and its last visitor on their way out.
@@ -91,11 +95,10 @@ func (t *Team) hostLoop(cl *signaling.Client) {
 		} else if err == nil {
 			full = 0
 		}
-		if t.ctx.Err() != nil {
+		go func(cl *signaling.Client) {
 			cl.Close()
-			return
-		}
-		go cl.Close()
+			close(out)
+		}(cl)
 		cl = nil
 		sleep(t.ctx, pause)
 	}
@@ -155,6 +158,8 @@ func (t *Team) hostLobby(cl *signaling.Client) (pause time.Duration, err error) 
 		select {
 		case <-t.ctx.Done():
 			return 0, nil
+		case <-t.leaving:
+			return 0, nil
 		case <-conflict:
 			return 30 * time.Second, nil // an older member hosts already
 		case <-tick.C:
@@ -201,7 +206,7 @@ func (t *Team) onVisitor(v *visitor, l *peer.Link, raw []byte) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.visitor != v || v.link != l {
+	if t.visitor != v || v.link != l || t.state != Joined {
 		return
 	}
 	if m.Role == "host" {
