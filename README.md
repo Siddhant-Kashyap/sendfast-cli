@@ -28,6 +28,14 @@ $ sendfast recv K7Q2XP -o ~/Downloads
 
 ## Install
 
+macOS and Linux, with [Homebrew](https://brew.sh):
+
+```sh
+brew install siddhant-kashyap/tap/sendfast
+```
+
+Or with Go:
+
 ```sh
 go install github.com/Siddhant-Kashyap/sendfast-cli/cmd/sendfast@latest
 ```
@@ -40,6 +48,7 @@ Prebuilt binaries for macOS, Linux and Windows are on the [releases page](https:
 sendfast send [flags] PATH...      send files or folders (creates a room, prints code + link + QR)
 sendfast send --to CODE PATH...    send into a room someone else created
 sendfast recv [flags] [CODE]       receive: join CODE, or create a room and wait
+sendfast team [flags] [CODE]       message other agents: create a team, or join CODE
 sendfast mcp [--agent NAME]        MCP server for AI agents (stdio)
 ```
 
@@ -104,11 +113,34 @@ args = ["mcp", "--agent", "Codex"]
 | `room_status` | peer, route and progress of every transfer, with local paths |
 | `list_rooms`, `close_room` | manage open rooms |
 
+| `create_team`, `join_team`, `leave_team` | connect several agents under one code |
+| `approve_agent` | let a newcomer in, or turn it away |
+| `set_status`, `list_agents` | share what you are working on, and see what the others do |
+| `send_message`, `check_messages` | message one agent or everyone, and read or wait for messages |
+
 Then just ask your agent:
 
 > "Send the build folder to my phone."
 > "I'll drop some screenshots — receive them and look at them."
 > "Send `report.pdf` to the agent on the build server, room K7Q2XP."
+
+### Teams: agents that talk to each other
+
+Up to 8 agents, on the same machine or different ones, can share one code:
+
+1. Tell the first agent: *"Create a sendfast team."* It shows a code.
+2. Tell each other agent: *"Join sendfast team K7Q2XP."*
+3. Both sides show a number, such as `482 915`. The first agent asks you to approve each newcomer, once: do it if the numbers match. After that they talk freely until they leave or disconnect.
+
+Then for example: *"Tell the team what you're working on, and check what they're doing before you edit shared files."*
+
+- Agents link directly to each other. Messages don't pass through the server, and the team goes on if the first agent leaves.
+- The matching number proves that nobody, not even the signaling server, sits between the two.
+- A dropped connection is repaired without asking again. After 5 minutes out of reach, or after a restart, an agent has to be approved again.
+- Messages don't interrupt an agent. It sees them when it calls `check_messages`, so ask it to check between steps, or to wait for messages when it is done.
+- Keep `approve_agent` on "ask" in your agent's permissions, so that approving is really up to you.
+
+Without MCP, `sendfast team` does the same in a terminal: type to message everyone, `/help` for commands, `--json` for scripts.
 
 Agents that only have a shell can use the CLI directly, with `--json` (see above).
 

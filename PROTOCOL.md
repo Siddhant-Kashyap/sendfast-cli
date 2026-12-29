@@ -117,3 +117,54 @@ The link is ready when all five channels are open.
      `accept` or `reject`.
 
 Files go one at a time, in either direction, on the same link.
+
+## 4. Teams
+
+A team is a full mesh of up to 8 members. It needs nothing new from the server.
+
+**Lobby.** The team code is an ordinary room. The *host* (lowest `order`, then
+lowest `id`, among reachable members) waits in it and meets one newcomer at a
+time. Others get "room is full" and retry. If the host is unreachable for 15 s,
+the next member joins the room with `create:true`. Two hosts who meet compare
+`order`, and the higher one leaves. Control messages on the lobby link:
+
+| Message | Direction | Meaning |
+|---|---|---|
+| `{"t":"team-hello","role":"join","id","name","commit","nonce"?}` | newcomer → host | asks to join; repeated every second until answered; `nonce` only once the host's is known |
+| `{"t":"team-hello","role":"host","id","name","order","nonce"?}` | host → newcomer | this is a team; `nonce` is sent once `commit` was received |
+| `{"t":"team-welcome","order","members":[{"id","name","order","secret"}]}` | host → newcomer | approved; one 32-byte base64 `secret` per member |
+| `{"t":"team-reject","reason"}` | host → newcomer | turned away |
+
+**Matching number.** Nonces are 32 random bytes and
+`commit = SHA-256("sendfast-team-commit|" + newcomer nonce)`. The host checks it
+when the nonce is revealed. Both sides then show six digits: the first 8 bytes
+(big-endian) mod 1,000,000 of the SHA-256 of `"sendfast-team-number"` followed by,
+for the host and then the newcomer: DTLS certificate SHA-256 (lowercase hex), `id`,
+`name`, nonce, each prefixed with its length as a big-endian u32. A request and
+its approval are only valid on the link they were made on.
+
+The host also sends `{id,name,order,secret}` of the newcomer to each member (kind `member` below).
+
+**Member links.** Each two members share a secret `S` and use their team ids as peer ids.
+
+- They meet in the room whose code is the first 6 bytes of `HMAC-SHA256(S, "room")`,
+  each mod 31, mapped to the room code alphabet. Both join with `create:true`,
+  and leave when the link is up.
+- Signal payloads are wrapped as `{"d":base64(payload),"m":base64(mac)}` with
+  `mac = HMAC-SHA256(S, "signal|" + senderId + "|" + payload)`. Payloads with a
+  wrong MAC are ignored. This authenticates the DTLS fingerprints in the SDP.
+
+**Frames** on the control channel of a member link:
+`{"t":"team","seq":N,"ack":M,"kind":K,"data":…}`. `seq` counts from 1 in each
+direction and continues over reconnects. `ack` is the last frame received in
+order; a frame without `seq` is only an ack. Frames received out of order are
+dropped, and unacknowledged ones are sent again.
+
+| `kind` | `data` |
+|---|---|
+| `msg` | `{"text","all"}` |
+| `status` | `{"task","files","progress","updated"}` |
+| `member` | `{"id","name","order","secret"}` of a newly approved member |
+| `leave` | none |
+
+Members trust each other: any member can introduce another one.

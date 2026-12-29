@@ -58,7 +58,7 @@ func TestAgentToAgent(t *testing.T) {
 	b := agent(t, ctx, srv.URL, t.TempDir(), "Agent B")
 
 	tools, err := a.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 6 {
+	if err != nil || len(tools.Tools) != 14 {
 		t.Fatalf("tools: %v %v", err, tools)
 	}
 

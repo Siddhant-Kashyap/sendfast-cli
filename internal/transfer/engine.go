@@ -223,12 +223,6 @@ func (e *Engine) wait(d time.Duration) error {
 
 // Attach starts using a (new) link and picks up where transfers left off.
 func (e *Engine) Attach(l *peer.Link) {
-	l.Control.OnMessage(func(m webrtc.DataChannelMessage) {
-		var c control
-		if json.Unmarshal(m.Data, &c) == nil {
-			e.onControl(l, c)
-		}
-	})
 	for _, ch := range l.Data {
 		ch.SetBufferedAmountLowThreshold(lowWater)
 		ch.OnBufferedAmountLow(func() {
@@ -236,7 +230,6 @@ func (e *Engine) Attach(l *peer.Link) {
 			e.broadcast()
 			e.mu.Unlock()
 		})
-		ch.OnMessage(func(m webrtc.DataChannelMessage) { e.onChunk(m.Data) })
 	}
 
 	e.mu.Lock()
@@ -254,6 +247,17 @@ func (e *Engine) Attach(l *peer.Link) {
 	}
 	e.broadcast()
 	e.mu.Unlock()
+
+	// Listen only now that e.link is set, so that early messages get answers.
+	for _, ch := range l.Data {
+		l.OnMessage(ch, func(m webrtc.DataChannelMessage) { e.onChunk(m.Data) })
+	}
+	l.OnMessage(l.Control, func(m webrtc.DataChannelMessage) {
+		var c control
+		if json.Unmarshal(m.Data, &c) == nil {
+			e.onControl(l, c)
+		}
+	})
 	go e.processQueue()
 }
 

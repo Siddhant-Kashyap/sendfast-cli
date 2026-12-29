@@ -47,6 +47,42 @@ type Link struct {
 	PC      *webrtc.PeerConnection
 	Control *webrtc.DataChannel
 	Data    []*webrtc.DataChannel
+
+	gates map[*webrtc.DataChannel]*gate
+}
+
+// gate holds messages back until someone listens. The other side may see the
+// link open, and send, before our OnLink has run; pion drops messages that
+// arrive while a channel has no handler.
+type gate struct {
+	mu      sync.Mutex
+	handler func(webrtc.DataChannelMessage)
+	early   []webrtc.DataChannelMessage
+}
+
+func (g *gate) receive(m webrtc.DataChannelMessage) {
+	g.mu.Lock()
+	h := g.handler
+	if h == nil {
+		g.early = append(g.early, m)
+	}
+	g.mu.Unlock()
+	if h != nil {
+		h(m)
+	}
+}
+
+// OnMessage sets the handler of one of the link's channels, and first gives it
+// what already arrived. Use this rather than the channel's own OnMessage. Call
+// it when ready to answer, without holding locks the handler takes.
+func (l *Link) OnMessage(ch *webrtc.DataChannel, h func(webrtc.DataChannelMessage)) {
+	g := l.gates[ch]
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, m := range g.early {
+		h(m)
+	}
+	g.early, g.handler = nil, h
 }
 
 // MaxMessageSize is the largest message the remote accepts.
@@ -110,7 +146,7 @@ type Connection struct {
 	OnLost  func()
 	OnState func(state string) // connecting | connected | reconnecting | idle
 
-	sig  *signaling.Client
+	sig  Signaler
 	opts Options
 	api  *webrtc.API
 	work chan func()
@@ -126,9 +162,15 @@ type Connection struct {
 	disposeOnce   sync.Once
 }
 
+// Signaler carries signal payloads to the other peer. *signaling.Client is one.
+type Signaler interface {
+	Self() string // our peer id; the lower id of the two is the initiator
+	Signal(data any) error
+}
+
 // New creates a Connection on top of a signaling client. Feed it signal
 // messages with HandleSignal and the other peer's id with SetRemote.
-func New(sig *signaling.Client, opts Options) *Connection {
+func New(sig Signaler, opts Options) *Connection {
 	se := webrtc.SettingEngine{}
 	se.SetSCTPMaxReceiveBufferSize(sctpReceiveBufSize)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -167,7 +209,7 @@ func (c *Connection) after(d time.Duration, f func()) *time.Timer {
 	return time.AfterFunc(d, func() { c.do(f) })
 }
 
-func (c *Connection) initiator() bool { return c.remote != "" && c.sig.PeerID < c.remote }
+func (c *Connection) initiator() bool { return c.remote != "" && c.sig.Self() < c.remote }
 
 // SetRemote sets the other peer's id ("" when the server says they left).
 func (c *Connection) SetRemote(peer string) {
@@ -406,7 +448,12 @@ func (c *Connection) newSession(sid, remote string) (*session, error) {
 			return nil, err
 		}
 	}
-	link := &Link{PC: pc, Control: control, Data: data}
+	link := &Link{PC: pc, Control: control, Data: data, gates: map[*webrtc.DataChannel]*gate{}}
+	for _, ch := range append([]*webrtc.DataChannel{control}, data...) {
+		g := &gate{}
+		link.gates[ch] = g
+		ch.OnMessage(g.receive)
+	}
 	s := &session{sid: sid, remote: remote, link: link, created: time.Now()}
 	c.sess = s
 

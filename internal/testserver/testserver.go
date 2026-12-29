@@ -47,6 +47,7 @@ func New(t testing.TB) *httptest.Server {
 			}
 			var m struct {
 				Type, Code, Peer string
+				Create           bool
 				Data             json.RawMessage
 			}
 			json.Unmarshal(b, &m)
@@ -59,13 +60,18 @@ func New(t testing.TB) *httptest.Server {
 				rooms[room] = []*client{c}
 				send(c, map[string]string{"type": "created", "code": room})
 			case "join":
-				c.peer, room = m.Peer, m.Code
-				other, ok := rooms[room]
-				if !ok {
-					send(c, map[string]string{"type": "error", "error": "room not found"})
+				c.peer = m.Peer
+				other, ok := rooms[m.Code]
+				if (!ok && !m.Create) || len(other) >= 2 {
+					reason := "room not found"
+					if ok {
+						reason = "room is full"
+					}
+					send(c, map[string]string{"type": "error", "error": reason})
 					mu.Unlock()
 					continue
 				}
+				room = m.Code
 				rooms[room] = append(other, c)
 				reply := map[string]string{"type": "joined", "code": room}
 				if len(other) > 0 {
@@ -81,6 +87,20 @@ func New(t testing.TB) *httptest.Server {
 				}
 			}
 			mu.Unlock()
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		var left []*client
+		for _, o := range rooms[room] {
+			if o != c {
+				left = append(left, o)
+				send(o, map[string]string{"type": "peer-left", "peer": c.peer})
+			}
+		}
+		if len(left) == 0 {
+			delete(rooms, room)
+		} else {
+			rooms[room] = left
 		}
 	})
 	srv := httptest.NewServer(mux)
