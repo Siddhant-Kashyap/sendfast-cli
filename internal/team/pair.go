@@ -97,6 +97,16 @@ func (p *pair) Signal(data any) error {
 	return cl.Signal(signed{D: b, M: p.mac(p.self, b)})
 }
 
+// Linked reports the link to the server if the signaling socket is still open.
+func (p *pair) Linked(took time.Duration, route string) {
+	p.mu.Lock()
+	cl := p.cl
+	p.mu.Unlock()
+	if cl != nil {
+		cl.Linked(took, route)
+	}
+}
+
 func (p *pair) poke() {
 	select {
 	case p.wake <- struct{}{}:

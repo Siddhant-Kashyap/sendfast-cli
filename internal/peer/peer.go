@@ -40,6 +40,13 @@ const (
 	disconnectGrace    = 25 * time.Second
 	needRetry          = 5 * time.Second
 	sctpReceiveBufSize = 16 << 20
+
+	// How often ICE tries a route before giving up on it. pion's default is 7,
+	// but it retries every route each time a candidate arrives. They come in a
+	// burst, which used up all 7 before the other side was ready to answer, so
+	// good direct routes were dropped and connecting took 20 s or more.
+	// connectTimeout is what limits the attempt.
+	iceMaxChecks = 200
 )
 
 // Link is a ready connection: one control channel and N data channels.
@@ -158,6 +165,7 @@ type Connection struct {
 	sess          *session
 	needTimer     *time.Timer
 	everConnected bool
+	waiting       time.Time // since when we have been trying to connect
 	disposed      bool
 	disposeOnce   sync.Once
 }
@@ -168,11 +176,18 @@ type Signaler interface {
 	Signal(data any) error
 }
 
+// linkReporter is a Signaler that can tell the server how long connecting took
+// and over which route ("lan", "internet", "relay"), for its connection log.
+type linkReporter interface {
+	Linked(took time.Duration, route string)
+}
+
 // New creates a Connection on top of a signaling client. Feed it signal
 // messages with HandleSignal and the other peer's id with SetRemote.
 func New(sig Signaler, opts Options) *Connection {
 	se := webrtc.SettingEngine{}
 	se.SetSCTPMaxReceiveBufferSize(sctpReceiveBufSize)
+	se.SetICEMaxBindingRequests(iceMaxChecks)
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Connection{
 		OnLink:  func(*Link) {},
@@ -216,6 +231,9 @@ func (c *Connection) SetRemote(peer string) {
 	c.do(func() {
 		c.remote = peer
 		if peer != "" {
+			if c.waiting.IsZero() {
+				c.waiting = time.Now()
+			}
 			c.ensure()
 		}
 	})
@@ -504,6 +522,11 @@ func (c *Connection) newSession(sid, remote string) (*session, error) {
 					c.needTimer.Stop()
 				}
 				c.OnState("connected")
+				if r, ok := c.sig.(linkReporter); ok && !c.waiting.IsZero() {
+					took := time.Since(c.waiting)
+					go func() { r.Linked(took, link.Route()) }()
+				}
+				c.waiting = time.Time{}
 				c.OnLink(link)
 			})
 		})
@@ -578,6 +601,7 @@ func (c *Connection) lost(s *session) {
 	wasReady := s.ready
 	c.drop(s)
 	if wasReady {
+		c.waiting = time.Now()
 		c.OnLost()
 	}
 	if c.disposed {

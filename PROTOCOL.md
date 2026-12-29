@@ -23,6 +23,7 @@ Connect to `wss://<server>/ws`. Each frame is one JSON object.
 | → | `{"type":"join","code":CODE,"peer":ID}` | join a room |
 | → | `{"type":"join","code":CODE,"peer":ID,"create":true}` | rejoin after a reconnect (recreates the room if it vanished) |
 | → | `{"type":"signal","data":{…}}` | relay `data` to the other peer |
+| → | `{"type":"linked","ms":3200,"route":"lan"}` | optional: the direct link is up, after `ms`, over `lan`, `internet` or `relay`. Only for the server's connection log. An older server answers "unknown message type", which can be ignored |
 | ← | `{"type":"created","code":CODE}` | room created |
 | ← | `{"type":"joined","code":CODE,"peer":OTHER?}` | joined; `peer` is set when someone is already there |
 | ← | `{"type":"peer-joined","peer":ID}` / `{"type":"peer-left","peer":ID}` | the other peer arrived or left |
