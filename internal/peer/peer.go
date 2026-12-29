@@ -40,6 +40,13 @@ const (
 	disconnectGrace    = 25 * time.Second
 	needRetry          = 5 * time.Second
 	sctpReceiveBufSize = 16 << 20
+
+	// How often ICE tries a route before giving up on it. pion's default is 7,
+	// but it retries every route each time a candidate arrives. They come in a
+	// burst, which used up all 7 before the other side was ready to answer, so
+	// good direct routes were dropped and connecting took 20 s or more.
+	// connectTimeout is what limits the attempt.
+	iceMaxChecks = 200
 )
 
 // Link is a ready connection: one control channel and N data channels.
@@ -173,6 +180,7 @@ type Signaler interface {
 func New(sig Signaler, opts Options) *Connection {
 	se := webrtc.SettingEngine{}
 	se.SetSCTPMaxReceiveBufferSize(sctpReceiveBufSize)
+	se.SetICEMaxBindingRequests(iceMaxChecks)
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Connection{
 		OnLink:  func(*Link) {},
