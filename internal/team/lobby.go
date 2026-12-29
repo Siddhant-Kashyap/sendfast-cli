@@ -127,7 +127,7 @@ func (t *Team) hostLobby(cl *signaling.Client) (pause time.Duration) {
 				if again {
 					return // whatever we approved, it was not this link
 				}
-				l.Control.OnMessage(func(m webrtc.DataChannelMessage) { t.onVisitor(v, l, m.Data) })
+				l.OnMessage(l.Control, func(m webrtc.DataChannelMessage) { t.onVisitor(v, l, m.Data) })
 				t.greet(l, "host", nil)
 			}
 			v.conn.OnLost = func() {
@@ -304,7 +304,7 @@ func (t *Team) joinLoop(first chan error) {
 		default:
 		}
 	}
-	missing := 0
+	missing, known := 0, false
 	for t.ctx.Err() == nil {
 		cl, err := signaling.Dial(t.ctx, t.wsURL, t.opts.UserAgent)
 		if err == nil {
@@ -313,7 +313,7 @@ func (t *Team) joinLoop(first chan error) {
 		if err != nil {
 			report(err)
 		} else {
-			err = t.joinLobby(cl, func() { missing = 0; report(nil) })
+			err = t.joinLobby(cl, func() { missing, known = 0, true; report(nil) })
 		}
 		if cl != nil {
 			go cl.Close()
@@ -328,8 +328,15 @@ func (t *Team) joinLoop(first chan error) {
 			t.finish(done)
 			return
 		case err.Error() == "room not found":
+			// Between two hosts the room is briefly gone, so look again
+			// before calling the code wrong.
+			missing++
+			if !known && missing < 3 {
+				sleep(t.ctx, time.Second)
+				continue
+			}
 			report(err)
-			if missing++; missing > 5 {
+			if missing > 5 {
 				t.finish(finished{Failed, "the team no longer exists"})
 				return
 			}
@@ -363,7 +370,7 @@ func (t *Team) joinLobby(cl *signaling.Client, found func()) error {
 	links := make(chan *peer.Link, 4)
 	msgs := make(chan lobbyMsg, 16)
 	conn.OnLink = func(l *peer.Link) {
-		l.Control.OnMessage(func(m webrtc.DataChannelMessage) {
+		l.OnMessage(l.Control, func(m webrtc.DataChannelMessage) {
 			var x lobbyMsg
 			if json.Unmarshal(m.Data, &x) == nil && strings.HasPrefix(x.T, "team-") {
 				select {

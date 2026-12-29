@@ -47,6 +47,42 @@ type Link struct {
 	PC      *webrtc.PeerConnection
 	Control *webrtc.DataChannel
 	Data    []*webrtc.DataChannel
+
+	gates map[*webrtc.DataChannel]*gate
+}
+
+// gate holds messages back until someone listens. The other side may see the
+// link open, and send, before our OnLink has run; pion drops messages that
+// arrive while a channel has no handler.
+type gate struct {
+	mu      sync.Mutex
+	handler func(webrtc.DataChannelMessage)
+	early   []webrtc.DataChannelMessage
+}
+
+func (g *gate) receive(m webrtc.DataChannelMessage) {
+	g.mu.Lock()
+	h := g.handler
+	if h == nil {
+		g.early = append(g.early, m)
+	}
+	g.mu.Unlock()
+	if h != nil {
+		h(m)
+	}
+}
+
+// OnMessage sets the handler of one of the link's channels, and first gives it
+// what already arrived. Use this rather than the channel's own OnMessage. Call
+// it when ready to answer, without holding locks the handler takes.
+func (l *Link) OnMessage(ch *webrtc.DataChannel, h func(webrtc.DataChannelMessage)) {
+	g := l.gates[ch]
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, m := range g.early {
+		h(m)
+	}
+	g.early, g.handler = nil, h
 }
 
 // MaxMessageSize is the largest message the remote accepts.
@@ -412,7 +448,12 @@ func (c *Connection) newSession(sid, remote string) (*session, error) {
 			return nil, err
 		}
 	}
-	link := &Link{PC: pc, Control: control, Data: data}
+	link := &Link{PC: pc, Control: control, Data: data, gates: map[*webrtc.DataChannel]*gate{}}
+	for _, ch := range append([]*webrtc.DataChannel{control}, data...) {
+		g := &gate{}
+		link.gates[ch] = g
+		ch.OnMessage(g.receive)
+	}
 	s := &session{sid: sid, remote: remote, link: link, created: time.Now()}
 	c.sess = s
 

@@ -465,7 +465,7 @@ func (t *Team) removeLocked(m *member, reason string) {
 }
 
 func (t *Team) onLink(m *member, l *peer.Link) {
-	l.Control.OnMessage(func(msg webrtc.DataChannelMessage) { t.onFrame(m, msg.Data) })
+	defer l.OnMessage(l.Control, func(msg webrtc.DataChannelMessage) { t.onFrame(m, msg.Data) }) // after unlocking
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.members[m.ID] != m {

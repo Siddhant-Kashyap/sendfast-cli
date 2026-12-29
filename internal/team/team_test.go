@@ -183,11 +183,17 @@ func reconnect(t *testing.T, settle bool) {
 	}
 
 	a.mu.Lock()
-	for _, m := range a.members {
-		go m.link.PC.Close()
+	var m *member
+	for _, m = range a.members {
 	}
+	old := m.link
 	a.mu.Unlock()
-	eventually(t, "dropped", func() bool { return connected(a) == 0 })
+	go old.PC.Close()
+	eventually(t, "dropped", func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return m.link != old // it may be back already
+	})
 	for _, s := range []string{"1", "2", "3"} {
 		send(t, a, "", s)
 	}
