@@ -2,7 +2,7 @@
 //
 // Protocol (JSON text frames over WebSocket, see PROTOCOL.md):
 //
-//	client -> server: create{peer} | join{code,peer,create?} | signal{data}
+//	client -> server: create{peer} | join{code,peer,create?} | signal{data} | linked{ms,route}
 //	server -> client: created{code} | joined{code,peer?} | peer-joined{peer}
 //	                  peer-left{peer} | signal{data} | error{error}
 //
@@ -37,6 +37,8 @@ type Msg struct {
 	Create bool            `json:"create,omitempty"`
 	Data   json.RawMessage `json:"data,omitempty"`
 	Error  string          `json:"error,omitempty"`
+	Ms     int64           `json:"ms,omitempty"`
+	Route  string          `json:"route,omitempty"`
 }
 
 // Client is a reconnecting signaling connection.
@@ -128,6 +130,9 @@ func (c *Client) readLoop(conn *websocket.Conn) {
 		if json.Unmarshal(b, &m) != nil {
 			continue
 		}
+		if m.Type == "error" && m.Error == "unknown message type" {
+			continue // an older server that doesn't know "linked"
+		}
 		if m.Type == "created" || m.Type == "joined" {
 			c.mu.Lock()
 			c.room = m.Code
@@ -205,6 +210,11 @@ func (c *Client) Signal(data any) error {
 		return err
 	}
 	return c.send(Msg{Type: "signal", Data: b})
+}
+
+// Linked tells the server that the direct link is up, for its connection log.
+func (c *Client) Linked(took time.Duration, route string) {
+	_ = c.send(Msg{Type: "linked", Ms: took.Milliseconds(), Route: route})
 }
 
 // Room is the current room code ("" before created/joined).

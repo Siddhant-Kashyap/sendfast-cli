@@ -165,6 +165,7 @@ type Connection struct {
 	sess          *session
 	needTimer     *time.Timer
 	everConnected bool
+	waiting       time.Time // since when we have been trying to connect
 	disposed      bool
 	disposeOnce   sync.Once
 }
@@ -173,6 +174,12 @@ type Connection struct {
 type Signaler interface {
 	Self() string // our peer id; the lower id of the two is the initiator
 	Signal(data any) error
+}
+
+// linkReporter is a Signaler that can tell the server how long connecting took
+// and over which route ("lan", "internet", "relay"), for its connection log.
+type linkReporter interface {
+	Linked(took time.Duration, route string)
 }
 
 // New creates a Connection on top of a signaling client. Feed it signal
@@ -224,6 +231,9 @@ func (c *Connection) SetRemote(peer string) {
 	c.do(func() {
 		c.remote = peer
 		if peer != "" {
+			if c.waiting.IsZero() {
+				c.waiting = time.Now()
+			}
 			c.ensure()
 		}
 	})
@@ -512,6 +522,11 @@ func (c *Connection) newSession(sid, remote string) (*session, error) {
 					c.needTimer.Stop()
 				}
 				c.OnState("connected")
+				if r, ok := c.sig.(linkReporter); ok && !c.waiting.IsZero() {
+					took := time.Since(c.waiting)
+					go func() { r.Linked(took, link.Route()) }()
+				}
+				c.waiting = time.Time{}
 				c.OnLink(link)
 			})
 		})
@@ -586,6 +601,7 @@ func (c *Connection) lost(s *session) {
 	wasReady := s.ready
 	c.drop(s)
 	if wasReady {
+		c.waiting = time.Now()
 		c.OnLost()
 	}
 	if c.disposed {
