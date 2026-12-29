@@ -77,9 +77,14 @@ func WSURL(server string) (string, error) {
 
 // Dial connects to the signaling server at wsURL.
 func Dial(ctx context.Context, wsURL, userAgent string) (*Client, error) {
+	return DialAs(ctx, wsURL, userAgent, RandomID())
+}
+
+// DialAs is Dial with a chosen peer id.
+func DialAs(ctx context.Context, wsURL, userAgent, peerID string) (*Client, error) {
 	cctx, cancel := context.WithCancel(context.Background())
 	c := &Client{
-		PeerID:    RandomID(),
+		PeerID:    peerID,
 		OnStatus:  func(bool) {},
 		wsURL:     wsURL,
 		userAgent: userAgent,
@@ -184,6 +189,14 @@ func (c *Client) Create() error { return c.send(Msg{Type: "create", Peer: c.Peer
 func (c *Client) Join(code string) error {
 	return c.send(Msg{Type: "join", Code: strings.ToUpper(strings.TrimSpace(code)), Peer: c.PeerID})
 }
+
+// JoinOrCreate joins a room by code, creating it under that code if it is gone.
+func (c *Client) JoinOrCreate(code string) error {
+	return c.send(Msg{Type: "join", Code: code, Peer: c.PeerID, Create: true})
+}
+
+// Self is our peer id.
+func (c *Client) Self() string { return c.PeerID }
 
 // Signal relays data to the other peer in the room.
 func (c *Client) Signal(data any) error {

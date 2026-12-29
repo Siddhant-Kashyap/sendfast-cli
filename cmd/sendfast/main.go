@@ -41,6 +41,7 @@ const usage = `sendfast — send files directly between devices, peer to peer.
 Usage:
   sendfast send [flags] PATH...      send files or folders
   sendfast recv [flags] [CODE]       receive files (join CODE, or create a room)
+  sendfast team [flags] [CODE]       message other agents (create a team, or join CODE)
   sendfast mcp [flags]               run as an MCP server (stdio) for AI agents
   sendfast version
 
@@ -84,6 +85,8 @@ func main() {
 		code = runSend(os.Args[2:])
 	case "recv", "receive":
 		code = runRecv(os.Args[2:])
+	case "team":
+		code = runTeam(os.Args[2:])
 	case "mcp":
 		code = runMCP(os.Args[2:])
 	case "version", "--version", "-v":
