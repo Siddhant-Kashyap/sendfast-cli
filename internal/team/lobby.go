@@ -57,6 +57,7 @@ func (v *visitor) pending() bool { return v.req.ID != "" && v.answer == nil }
 
 // hostLoop keeps the lobby open whenever we are the host.
 func (t *Team) hostLoop(cl *signaling.Client) {
+	full := 0
 	for t.ctx.Err() == nil {
 		t.mu.Lock()
 		host := t.isHostLocked()
@@ -82,7 +83,14 @@ func (t *Team) hostLoop(cl *signaling.Client) {
 				continue
 			}
 		}
-		pause := t.hostLobby(cl)
+		pause, err := t.hostLobby(cl)
+		if err != nil && err.Error() == "room is full" && full < 5 {
+			// Usually the previous host and its last visitor on their way out.
+			full++
+			pause = 500 * time.Millisecond
+		} else if err == nil {
+			full = 0
+		}
 		if t.ctx.Err() != nil {
 			cl.Close()
 			return
@@ -96,7 +104,9 @@ func (t *Team) hostLoop(cl *signaling.Client) {
 	}
 }
 
-func (t *Team) hostLobby(cl *signaling.Client) (pause time.Duration) {
+// hostLobby serves the lobby until we stop hosting. After an error, or if an
+// older member hosts already, wait for pause before trying again.
+func (t *Team) hostLobby(cl *signaling.Client) (pause time.Duration, err error) {
 	conflict := make(chan struct{}, 1)
 	setVisitor := func(v *visitor) {
 		t.mu.Lock()
@@ -144,15 +154,15 @@ func (t *Team) hostLobby(cl *signaling.Client) (pause time.Duration) {
 	for {
 		select {
 		case <-t.ctx.Done():
-			return 0
+			return 0, nil
 		case <-conflict:
-			return 30 * time.Second // an older member hosts already
+			return 30 * time.Second, nil // an older member hosts already
 		case <-tick.C:
 			t.mu.Lock()
 			host := t.isHostLocked()
 			t.mu.Unlock()
 			if !host {
-				return 0
+				return 0, nil
 			}
 		case m := <-cl.Messages():
 			switch m.Type {
@@ -168,7 +178,7 @@ func (t *Team) hostLobby(cl *signaling.Client) (pause time.Duration) {
 					cur.conn.HandleSignal(m.Data)
 				}
 			case "error":
-				return 5 * time.Second
+				return 5 * time.Second, errors.New(m.Error)
 			}
 		}
 	}
@@ -331,7 +341,7 @@ func (t *Team) joinLoop(first chan error) {
 			// Between two hosts the room is briefly gone, so look again
 			// before calling the code wrong.
 			missing++
-			if !known && missing < 3 {
+			if !known && missing < 5 {
 				sleep(t.ctx, time.Second)
 				continue
 			}
